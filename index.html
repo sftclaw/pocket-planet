@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pocket Planet 🪐</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #0f172a; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; }
+        canvas { display: block; box-shadow: 0 0 50px rgba(34, 211, 238, 0.1); border-radius: 50%; }
+        #ui-layer { position: absolute; bottom: 20px; display: flex; gap: 10px; z-index: 10; }
+        .tool-btn {
+            width: 50px; height: 50px; border: 2px solid white; border-radius: 10px; cursor: pointer;
+            background: #1e293b; color: white; font-weight: bold; font-family: 'Courier New', monospace;
+            transition: all 0.2s;
+        }
+        .tool-btn.active { background: #38bdf8; transform: translateY(-5px); }
+        .tool-btn:hover { background: #334155; }
+    </style>
+</head>
+<body>
+    <div id="ui-layer">
+        <button class="tool-btn" onclick="setTool('home')" style="color: #60a5fa">🏠</button>
+        <button class="tool-btn" onclick="setTool('shop')" style="color: #4ade80">🏪</button>
+        <button class="tool-btn" onclick="setTool('factory')" style="color: #fdba74">🏭</button>
+        <button class="tool-btn" onclick="setTool('park')" style="color: #4ade80">🌳</button>
+        <button class="tool-btn" onclick="setTool('bulldoze')" style="color: #ef4444">❌</button>
+    </div>
+
+    <script>
+        let currentTool = null;
+        function setTool(tool) {
+            currentTool = tool;
+            document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+            event.target.classList.add('active');
+        }
+
+        class PlanetScene extends Phaser.Scene {
+            constructor() { super('PlanetScene'); }
+
+            create() {
+                this.cameras.main.setBackgroundColor('#0f172a');
+                this.gridSize = 50;
+                this.planetRadius = 180;
+                this.rotationOffset = 0;
+                
+                // Planet Atmosphere Glow
+                this.add.circle(400, 300, this.planetRadius + 15, 0x22d3ee, 0.1);
+
+                // Grid Data
+                this.buildings = [];
+                
+                // Input
+                this.input.on('pointerdown', (pointer) => this.handleInput(pointer));
+
+                // UI Text
+                this.statsText = this.add.text(10, 10, 'Pop: 0 | $: 0', { fontSize: '16px', fontFamily: 'Courier' }).setDepth(10);
+                
+                // Start "walking" logic
+                this.time.addEvent({ delay: 2000, callback: this.updateStats, callbackScope: this, loop: true });
+            }
+
+            handleInput(pointer) {
+                if (!currentTool) return;
+
+                const dx = pointer.x - 400;
+                const dy = pointer.y - 300;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+
+                if (dist <= this.planetRadius) {
+                    // Simple grid snapping based on angle
+                    const angle = Math.atan2(dy, dx);
+                    const ring = Math.floor(dist / (this.planetRadius / 4));
+                    const cell = Math.floor((angle + Math.PI) / (Math.PI / 4));
+                    
+                    const id = `${ring}-${cell}`;
+                    const existing = this.buildings.findIndex(b => b.id === id);
+
+                    if (currentTool === 'bulldoze') {
+                        if (existing > -1) {
+                            this.buildings[existing].sprite.destroy();
+                            this.buildings.splice(existing, 1);
+                            this.createParticle(pointer.x, pointer.y, 0xffffff);
+                        }
+                    } else {
+                        if (existing === -1) {
+                            const color = this.getColor(currentTool);
+                            const sprite = this.add.rectangle(400 + dx, 300 + dy, 30, 30, color).setStrokeStyle(2, 0xffffff);
+                            this.buildings.push({ id, sprite, type: currentTool });
+                            this.createParticle(pointer.x, pointer.y, color);
+                        }
+                    }
+                }
+            }
+
+            getColor(type) {
+                const colors = { home: 0x60a5fa, shop: 0x4ade80, factory: 0xfdba74, park: 0x22c55e };
+                return colors[type];
+            }
+
+            createParticle(x, y, color) {
+                const p = this.add.circle(x, y, 5, color);
+                this.tweens.add({ targets: p, y: y - 50, alpha: 0, duration: 500, onComplete: () => p.destroy() });
+            }
+
+            updateStats() {
+                const pop = this.buildings.filter(b => b.type === 'home').length * 5;
+                const money = this.buildings.filter(b => b.type === 'shop').length * 10;
+                this.statsText.setText(`Pop: ${pop} | $: ${money}\nBuildings: ${this.buildings.length}`);
+            }
+
+            update() {
+                // Subtle rotation
+                this.rotationOffset += 0.001;
+                this.children.list.forEach(child => {
+                    if (child.type === 'Rectangle') {
+                        // Simple "3D" effect by scaling based on X position relative to center
+                        const dx = child.x - 400;
+                        const scale = Math.max(0.4, 1 - Math.abs(dx) / 600);
+                        child.setScale(scale);
+                    }
+                });
+            }
+        }
+
+        const config = {
+            type: Phaser.AUTO,
+            width: 800,
+            height: 600,
+            parent: document.body,
+            transparent: true,
+            scene: [PlanetScene]
+        };
+
+        const game = new Phaser.Game(config);
+    </script>
+</body>
+</html>
