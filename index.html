@@ -6,132 +6,186 @@
     <title>Pocket Planet 🪐</title>
     <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
     <style>
-        body { margin: 0; padding: 0; background: #0f172a; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; }
-        canvas { display: block; box-shadow: 0 0 50px rgba(34, 211, 238, 0.1); border-radius: 50%; }
-        #ui-layer { position: absolute; bottom: 20px; display: flex; gap: 10px; z-index: 10; }
-        .tool-btn {
-            width: 50px; height: 50px; border: 2px solid white; border-radius: 10px; cursor: pointer;
-            background: #1e293b; color: white; font-weight: bold; font-family: 'Courier New', monospace;
-            transition: all 0.2s;
+        body { margin: 0; background: #020617; overflow: hidden; font-family: 'Courier New', monospace; }
+        #ui-bar {
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.9); padding: 10px; border-radius: 12px;
+            border: 1px solid #334155; display: flex; gap: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
         }
-        .tool-btn.active { background: #38bdf8; transform: translateY(-5px); }
-        .tool-btn:hover { background: #334155; }
+        .tool {
+            width: 45px; height: 45px; border: 2px solid #475569; border-radius: 8px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; font-size: 1.2rem; transition: 0.2s;
+        }
+        .tool:hover { background: #1e293b; }
+        .tool.active { border-color: #38bdf8; background: #0c4a6e; box-shadow: 0 0 10px #38bdf8; }
+        #stats-panel {
+            position: absolute; top: 20px; left: 20px; color: white;
+            background: rgba(15, 23, 42, 0.8); padding: 15px; border-radius: 8px; border: 1px solid #334155;
+        }
+        .stat-item { margin-bottom: 5px; display: flex; align-items: center; gap: 10px; }
     </style>
 </head>
 <body>
-    <div id="ui-layer">
-        <button class="tool-btn" onclick="setTool('home')" style="color: #60a5fa">🏠</button>
-        <button class="tool-btn" onclick="setTool('shop')" style="color: #4ade80">🏪</button>
-        <button class="tool-btn" onclick="setTool('factory')" style="color: #fdba74">🏭</button>
-        <button class="tool-btn" onclick="setTool('park')" style="color: #4ade80">🌳</button>
-        <button class="tool-btn" onclick="setTool('bulldoze')" style="color: #ef4444">❌</button>
+    <div id="stats-panel">
+        <div class="stat-item">👥 <span id="pop-val">0</span></div>
+        <div class="stat-item">💰 <span id="money-val">0</span></div>
+        <div class="stat-item">😊 <span id="happy-val">100%</span></div>
+    </div>
+
+    <div id="ui-bar">
+        <div class="tool active" onclick="setTool('cursor', this)">👆</div>
+        <div class="tool" onclick="setTool('home', this)" style="color:#60a5fa">🏠</div>
+        <div class="tool" onclick="setTool('shop', this)" style="color:#4ade80">🏪</div>
+        <div class="tool" onclick="setTool('factory', this)" style="color:#fdba74">🏭</div>
+        <div class="tool" onclick="setTool('park', this)" style="color:#4ade80">🌳</div>
+        <div class="tool" onclick="setTool('road', this)" style="color:#94a3b8">🛣️</div>
     </div>
 
     <script>
-        let currentTool = null;
-        function setTool(tool) {
+        let currentTool = 'cursor';
+        function setTool(tool, el) {
             currentTool = tool;
-            document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
-            event.target.classList.add('active');
+            document.querySelectorAll('.tool').forEach(b => b.classList.remove('active'));
+            if(el) el.classList.add('active');
         }
 
-        class PlanetScene extends Phaser.Scene {
-            constructor() { super('PlanetScene'); }
+        class PlanetGame extends Phaser.Scene {
+            constructor() { super('PlanetGame'); }
 
             create() {
-                this.cameras.main.setBackgroundColor('#0f172a');
-                this.gridSize = 50;
-                this.planetRadius = 180;
-                this.rotationOffset = 0;
+                this.CENTER = { x: this.scale.width / 2, y: this.scale.height / 2 };
+                this.RADIUS = 200;
+                this.TILES = [];
+                this.CITIZENS = [];
+                this.STATS = { pop: 0, money: 0, happy: 100 };
                 
-                // Planet Atmosphere Glow
-                this.add.circle(400, 300, this.planetRadius + 15, 0x22d3ee, 0.1);
+                this.createPlanetBase();
+                this.generateTiles();
+                this.createStars();
 
-                // Grid Data
-                this.buildings = [];
-                
-                // Input
-                this.input.on('pointerdown', (pointer) => this.handleInput(pointer));
-
-                // UI Text
-                this.statsText = this.add.text(10, 10, 'Pop: 0 | $: 0', { fontSize: '16px', fontFamily: 'Courier' }).setDepth(10);
-                
-                // Start "walking" logic
-                this.time.addEvent({ delay: 2000, callback: this.updateStats, callbackScope: this, loop: true });
+                // Game Loop for Logic
+                this.time.addEvent({ delay: 1000, callback: this.tickEconomy, callbackScope: this, loop: true });
+                this.time.addEvent({ delay: 3000, callback: this.spawnCitizen, callbackScope: this, loop: true });
             }
 
-            handleInput(pointer) {
-                if (!currentTool) return;
+            createPlanetBase() {
+                // Atmosphere Glow
+                this.add.circle(this.CENTER.x, this.CENTER.y, this.RADIUS + 20, 0x38bdf8, 0.15);
+                // Ocean
+                const ocean = this.add.circle(this.CENTER.x, this.CENTER.y, this.RADIUS, 0x0ea5e9);
+                // Continents (Masking)
+                const continentMask = this.make.graphics();
+                continentMask.fillStyle(0xffffff);
+                continentMask.fillCircle(this.RADIUS/2, this.RADIUS/2, this.RADIUS * 0.4);
+                continentMask.fillCircle(-this.RADIUS/2, -this.RADIUS/2, this.RADIUS * 0.3);
+                ocean.setMask(continentMask.createGeometryMask());
+            }
 
-                const dx = pointer.x - 400;
-                const dy = pointer.y - 300;
-                const dist = Math.sqrt(dx*dx + dy*dy);
-
-                if (dist <= this.planetRadius) {
-                    // Simple grid snapping based on angle
-                    const angle = Math.atan2(dy, dx);
-                    const ring = Math.floor(dist / (this.planetRadius / 4));
-                    const cell = Math.floor((angle + Math.PI) / (Math.PI / 4));
-                    
-                    const id = `${ring}-${cell}`;
-                    const existing = this.buildings.findIndex(b => b.id === id);
-
-                    if (currentTool === 'bulldoze') {
-                        if (existing > -1) {
-                            this.buildings[existing].sprite.destroy();
-                            this.buildings.splice(existing, 1);
-                            this.createParticle(pointer.x, pointer.y, 0xffffff);
-                        }
-                    } else {
-                        if (existing === -1) {
-                            const color = this.getColor(currentTool);
-                            const sprite = this.add.rectangle(400 + dx, 300 + dy, 30, 30, color).setStrokeStyle(2, 0xffffff);
-                            this.buildings.push({ id, sprite, type: currentTool });
-                            this.createParticle(pointer.x, pointer.y, color);
-                        }
+            generateTiles() {
+                const rows = 6;
+                for (let r = 0; r < rows; r++) {
+                    const radius = (this.RADIUS / rows) * (r + 0.8);
+                    const count = Math.floor(2 * Math.PI * r * 1.5) + 4;
+                    for (let i = 0; i < count; i++) {
+                        const angle = (i / count) * Math.PI * 2;
+                        const tile = this.add.container(this.CENTER.x + Math.cos(angle) * radius, this.CENTER.y + Math.sin(angle) * radius);
+                        
+                        // Hexagon Shape
+                        const hex = this.add.polygon(0, 0, this.getHexPoints(22), 0x10b981, 0.6).setStrokeStyle(1, 0xffffff, 0.3);
+                        tile.add(hex);
+                        tile.angle = (angle * 180 / Math.PI) + 90;
+                        
+                        tile.setData({ type: 'grass', r: r, i: i });
+                        tile.setSize(40, 40);
+                        tile.setInteractive({ useHandCursor: true });
+                        
+                        tile.on('pointerdown', () => this.handleTileClick(tile));
+                        this.TILES.push(tile);
                     }
                 }
             }
 
-            getColor(type) {
-                const colors = { home: 0x60a5fa, shop: 0x4ade80, factory: 0xfdba74, park: 0x22c55e };
-                return colors[type];
+            handleTileClick(tile) {
+                if (currentTool === 'cursor') return;
+                
+                // Bulldoze if same type
+                if (tile.getData('type') === currentTool) {
+                    tile.removeAll(true);
+                    const hex = this.add.polygon(0, 0, this.getHexPoints(22), 0x10b981, 0.6).setStrokeStyle(1, 0xffffff, 0.3);
+                    tile.add(hex);
+                    tile.setData({ type: 'grass' });
+                    return;
+                }
+
+                // Place Building
+                tile.removeAll(true);
+                const color = this.getColor(currentTool);
+                const sprite = this.build(currentTool);
+                tile.add(sprite);
+                tile.setData({ type: currentTool });
+                
+                // Pop effect
+                this.tweens.add({ targets: tile, scale: 1.2, duration: 100, yoyo: true });
+                this.updateStats();
             }
 
-            createParticle(x, y, color) {
-                const p = this.add.circle(x, y, 5, color);
-                this.tweens.add({ targets: p, y: y - 50, alpha: 0, duration: 500, onComplete: () => p.destroy() });
+            build(type) {
+                if (type === 'home') return this.add.rectangle(0, 0, 20, 25, 0x60a5fa).setStrokeStyle(2, 0xffffff);
+                if (type === 'shop') return this.add.triangle(0, 0, 0, -15, 15, 10, -15, 10, 0x4ade80).setStrokeStyle(2, 0xffffff);
+                if (type === 'factory') return this.add.rectangle(0, 0, 25, 20, 0xfdba74).setStrokeStyle(2, 0xffffff);
+                if (type === 'park') return this.add.circle(0, 0, 10, 0x22c55e).setStrokeStyle(2, 0xffffff);
+                if (type === 'road') return this.add.rectangle(0, 0, 20, 20, 0x475569);
+                return null;
+            }
+
+            spawnCitizen() {
+                const homes = this.TILES.filter(t => t.getData('type') === 'home');
+                if (homes.length === 0) return;
+                
+                const startTile = Phaser.Utils.Array.GetRandom(homes);
+                const citizen = this.add.circle(startTile.x, startTile.y, 3, 0xffffff);
+                this.CITIZENS.push({ sprite: citizen, target: null });
+                this.STATS.pop++;
+                this.updateUI();
+            }
+
+            tickEconomy() {
+                const shops = this.TILES.filter(t => t.getData('type') === 'shop').length;
+                this.STATS.money += shops * 5;
+                this.updateUI();
             }
 
             updateStats() {
-                const pop = this.buildings.filter(b => b.type === 'home').length * 5;
-                const money = this.buildings.filter(b => b.type === 'shop').length * 10;
-                this.statsText.setText(`Pop: ${pop} | $: ${money}\nBuildings: ${this.buildings.length}`);
+                this.STATS.pop = this.TILES.filter(t => t.getData('type') === 'home').length * 4;
             }
 
-            update() {
-                // Subtle rotation
-                this.rotationOffset += 0.001;
-                this.children.list.forEach(child => {
-                    if (child.type === 'Rectangle') {
-                        // Simple "3D" effect by scaling based on X position relative to center
-                        const dx = child.x - 400;
-                        const scale = Math.max(0.4, 1 - Math.abs(dx) / 600);
-                        child.setScale(scale);
-                    }
-                });
+            updateUI() {
+                document.getElementById('pop-val').innerText = this.STATS.pop;
+                document.getElementById('money-val').innerText = this.STATS.money;
             }
+
+            createStars() {
+                for(let i=0; i<50; i++) {
+                    this.add.circle(Math.random()*800, Math.random()*600, Math.random()*1.5, 0xffffff, Math.random());
+                }
+            }
+
+            getHexPoints(r) {
+                const points = [];
+                for (let i = 0; i < 6; i++) {
+                    const angle = Phaser.Math.DegToRad(60 * i);
+                    points.push({ x: r * Math.cos(angle), y: r * Math.sin(angle) });
+                }
+                return points;
+            }
+
+            getColor(t) { return {}; } // Placeholder for logic
         }
 
         const config = {
-            type: Phaser.AUTO,
-            width: 800,
-            height: 600,
-            parent: document.body,
-            transparent: true,
-            scene: [PlanetScene]
+            type: Phaser.AUTO, width: 800, height: 600, backgroundColor: '#020617',
+            scene: [PlanetGame], scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }
         };
-
         const game = new Phaser.Game(config);
     </script>
 </body>
